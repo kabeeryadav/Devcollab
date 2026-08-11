@@ -347,15 +347,7 @@ export default function HomeDashboard() {
             <span className="text-gradient">In real time.</span>
           </h1>
 
-          <p style={{
-            fontSize: '1.05rem',
-            lineHeight: 1.6,
-            color: colors.textSecondary,
-            marginBottom: '1.5rem',
-            maxWidth: '520px',
-          }}>
-            A frictionless shared workspace for engineering teams. Instant CRDT code editor, interactive system architecture whiteboard, WebRTC voice channels, and cloud compiler. Zero config.
-          </p>
+
 
           {/* ── THE COMMAND CARD (FORM) ── */}
           <div style={{
