@@ -435,45 +435,7 @@ export default function HomeDashboard() {
                   </div>
                 </div>
 
-                {/* Template Selector Grid */}
-                <div style={{ marginBottom: '1.1rem' }}>
-                  <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, color: colors.textSecondary, textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '0.45rem' }}>
-                    Choose Starter Template
-                  </label>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
-                    {STARTER_TEMPLATES.map((t) => {
-                      const Icon = t.icon;
-                      const isSelected = selectedTemplate === t.id;
-                      return (
-                        <div
-                          key={t.id}
-                          onClick={() => setSelectedTemplate(t.id)}
-                          style={{
-                            padding: '0.6rem 0.7rem',
-                            borderRadius: '12px',
-                            background: isSelected ? t.bg : (isDark ? 'rgba(255,255,255,0.02)' : 'rgba(0,0,0,0.02)'),
-                            border: `1.5px solid ${isSelected ? t.color : colors.cardBorder}`,
-                            cursor: 'pointer',
-                            transition: 'all 0.2s ease',
-                            display: 'flex', flexDirection: 'column', gap: '0.3rem',
-                            position: 'relative',
-                            boxShadow: isSelected ? `0 4px 14px ${t.color}22` : 'none'
-                          }}
-                          className="hover-border"
-                        >
-                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                              <Icon size={16} color={t.color} />
-                              <span style={{ fontSize: '0.82rem', fontWeight: 700, color: isSelected ? colors.textPrimary : colors.textSecondary }}>{t.name}</span>
-                            </div>
-                            {isSelected && <CheckCircle2 size={14} color={t.color} />}
-                          </div>
-                          <span style={{ fontSize: '0.68rem', color: colors.textMuted, lineHeight: 1.3 }}>{t.desc}</span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
+
 
                 <button
                   type="submit"
