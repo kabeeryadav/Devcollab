@@ -8,9 +8,9 @@ The repository is split into two apps: a Next.js 14 frontend (`client/`) and an 
 
 - **Collaborative code editor** — Monaco Editor wired to Yjs (`y-monaco` / `y-websocket`) so edits and the active language stay in sync across everyone in a room. Includes boilerplate templates, basic formatting, file download (`main.<ext>`), `stdin` input, and live HTML/CSS preview.
 - **Remote code execution** — Runs code through the Wandbox API for compiled and scripted languages, plus stateless `# %%` cell execution for the Jupyter mode. Run output, execution time, and runner name sync across everyone in the room via Yjs, with working Stop (`AbortController`), Copy, and Clear controls.
-- **Shared whiteboard** — HTML5 canvas backed by Yjs (`whiteboard-<roomId>`) with pen, highlighter, eraser, text placement, color presets, and canvas clear.
-- **Kanban task board** — Simple `To Do` / `In Progress` / `Done` board synced over Yjs (`taskboard-<roomId>`).
-- **Room chat & file sharing** — Real-time Socket.IO messaging with attachments up to 2 MB (inline viewer for images and PDFs; download for everything else).
+- **Shared whiteboard** — HTML5 canvas backed by Yjs (`whiteboard-<roomId>`) with pen, highlighter, eraser, text placement, color presets, PNG export, and canvas clear.
+- **Kanban task board** — `To Do` / `In Progress` / `Done` board synced over Yjs (`taskboard-<roomId>`) with column counts, task priorities (sorted high to low), inline editing, and creator attribution.
+- **Room chat & file sharing** — Real-time Socket.IO messaging with live typing indicators and attachments up to 2 MB (inline viewer for images and PDFs; download for everything else).
 - **Voice & video calls** — Peer-to-peer WebRTC calls signaled over Socket.IO with mute, camera toggle, incoming call prompts, and stream pinning.
 - **Host-gated room access** — The first person in a room becomes host. Subsequent joiners wait for host approval, and the host can promote or remove members. Disconnected users get a 60-second grace period to rejoin without re-approval (preserving host status). If a host leaves permanently, ownership moves to the next remaining member.
 - **Live presence & cursors** — Broadcasts room membership, share-link notifications to the host, and throttled remote cursor positions.

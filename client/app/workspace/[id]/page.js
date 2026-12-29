@@ -505,7 +505,7 @@ export default function WorkspacePage({ params }) {
             <Whiteboard roomId={roomId} />
           </div>
           <div style={{ display: activeTab === 'taskboard' ? 'block' : 'none', height: '100%' }}>
-            <TaskBoard roomId={roomId} />
+            <TaskBoard roomId={roomId} username={localUsername} />
           </div>
           <div style={{ display: activeTab === 'settings' ? 'block' : 'none', height: '100%' }}>
             <Settings socket={socket} username={localUsername} setUsername={setLocalUsername} />

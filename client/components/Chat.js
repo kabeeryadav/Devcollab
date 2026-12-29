@@ -6,20 +6,59 @@ export default function Chat({ socket, roomId, username, users }) {
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState('');
   const [selectedFile, setSelectedFile] = useState(null);
+  const [typingUsers, setTypingUsers] = useState({}); // userId -> username
   const messagesEndRef = useRef(null);
   const fileInputRef = useRef(null);
+  const typingTimeoutRef = useRef(null);
+  const isTypingRef = useRef(false);
 
   useEffect(() => {
     if (!socket) return;
 
     const handleMessage = (msg) => {
       setMessages((prev) => [...prev, msg]);
+      setTypingUsers((prev) => {
+        if (!(msg.userId in prev)) return prev;
+        const next = { ...prev };
+        delete next[msg.userId];
+        return next;
+      });
+    };
+
+    const handleTyping = ({ userId, username: typingName }) => {
+      if (userId === socket.id) return;
+      setTypingUsers((prev) => ({ ...prev, [userId]: typingName }));
+    };
+
+    const handleStopTyping = ({ userId }) => {
+      setTypingUsers((prev) => {
+        if (!(userId in prev)) return prev;
+        const next = { ...prev };
+        delete next[userId];
+        return next;
+      });
+    };
+
+    const handleUserLeft = (userId) => {
+      setTypingUsers((prev) => {
+        if (!(userId in prev)) return prev;
+        const next = { ...prev };
+        delete next[userId];
+        return next;
+      });
     };
 
     socket.on('chat-message', handleMessage);
+    socket.on('typing', handleTyping);
+    socket.on('stop-typing', handleStopTyping);
+    socket.on('user-left', handleUserLeft);
 
     return () => {
       socket.off('chat-message', handleMessage);
+      socket.off('typing', handleTyping);
+      socket.off('stop-typing', handleStopTyping);
+      socket.off('user-left', handleUserLeft);
+      if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
     };
   }, [socket]);
 
@@ -48,16 +87,53 @@ export default function Chat({ socket, roomId, username, users }) {
     reader.readAsDataURL(file);
   };
 
+  const handleInputChange = (e) => {
+    const val = e.target.value;
+    setInput(val);
+    if (!socket) return;
+
+    if (val.trim()) {
+      if (!isTypingRef.current) {
+        isTypingRef.current = true;
+        socket.emit('typing', { roomId });
+      }
+      if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
+      typingTimeoutRef.current = setTimeout(() => {
+        isTypingRef.current = false;
+        socket.emit('stop-typing', { roomId });
+      }, 2000);
+    } else if (isTypingRef.current) {
+      isTypingRef.current = false;
+      if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
+      socket.emit('stop-typing', { roomId });
+    }
+  };
+
   const sendMessage = (e) => {
     e.preventDefault();
     if (!input.trim() && !selectedFile) return;
     if (!socket) return;
     
+    if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
+    if (isTypingRef.current) {
+      isTypingRef.current = false;
+      socket.emit('stop-typing', { roomId });
+    }
+
     socket.emit('chat-message', { roomId, message: input, file: selectedFile });
     setInput('');
     setSelectedFile(null);
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
+
+  const typingNames = Object.values(typingUsers);
+  const typingText = typingNames.length === 0
+    ? ''
+    : typingNames.length === 1
+      ? `${typingNames[0]} is typing...`
+      : typingNames.length === 2
+        ? `${typingNames[0]} and ${typingNames[1]} are typing...`
+        : `${typingNames.length} people are typing...`;
 
   const handleFileOpen = (file) => {
     if (file.type.startsWith('image/') || file.type === 'application/pdf') {
@@ -153,6 +229,11 @@ export default function Chat({ socket, roomId, username, users }) {
       </div>
 
       <div style={{ padding: '1rem', borderTop: '1px solid var(--border-color)', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+        {typingText && (
+          <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', fontStyle: 'italic', paddingLeft: '0.25rem' }}>
+            {typingText}
+          </div>
+        )}
         {selectedFile && (
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'var(--hover-bg)', padding: '0.5rem', borderRadius: '8px', fontSize: '0.8rem' }}>
             <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>
@@ -184,7 +265,7 @@ export default function Chat({ socket, roomId, username, users }) {
             className="input"
             placeholder="Type a message..."
             value={input}
-            onChange={(e) => setInput(e.target.value)}
+            onChange={handleInputChange}
           />
           <button type="submit" className="btn btn-primary" style={{ padding: '0.5rem' }}>
             <Send size={18} />

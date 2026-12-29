@@ -193,6 +193,21 @@ io.on('connection', (socket) => {
         file: file,
         timestamp: new Date().toISOString()
       });
+      socket.to(roomId).emit('stop-typing', { userId: socket.id });
+    }
+  });
+
+  socket.on('typing', ({ roomId }) => {
+    const user = activeUsers.get(socket.id);
+    if (user) {
+      socket.to(roomId).emit('typing', { userId: socket.id, username: user.username });
+    }
+  });
+
+  socket.on('stop-typing', ({ roomId }) => {
+    const user = activeUsers.get(socket.id);
+    if (user) {
+      socket.to(roomId).emit('stop-typing', { userId: socket.id });
     }
   });
 

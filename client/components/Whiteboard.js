@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import * as Y from 'yjs';
 import { WebsocketProvider } from 'y-websocket';
-import { PenTool, Highlighter, Eraser, Type, Trash2 } from 'lucide-react';
+import { PenTool, Highlighter, Eraser, Type, Trash2, Download } from 'lucide-react';
 
 const COLORS = ['#ef4444', '#3b82f6', '#22c55e', '#eab308', '#a855f7', '#ffffff', '#000000'];
 
@@ -229,6 +229,23 @@ export default function Whiteboard({ roomId }) {
     });
   };
 
+  const exportPng = () => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const temp = document.createElement('canvas');
+    temp.width = canvas.width;
+    temp.height = canvas.height;
+    const tctx = temp.getContext('2d');
+    const bg = getComputedStyle(canvas).backgroundColor || '#ffffff';
+    tctx.fillStyle = bg && bg !== 'rgba(0, 0, 0, 0)' ? bg : '#ffffff';
+    tctx.fillRect(0, 0, temp.width, temp.height);
+    tctx.drawImage(canvas, 0, 0);
+    const link = document.createElement('a');
+    link.download = `whiteboard-${roomId || 'board'}.png`;
+    link.href = temp.toDataURL('image/png');
+    link.click();
+  };
+
   return (
     <div style={{ height: '100%', display: 'flex', flexDirection: 'column', position: 'relative' }}>
       <div style={{ padding: '0.5rem 1rem', background: 'var(--panel-bg)', borderBottom: '1px solid var(--border-color)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -306,6 +323,14 @@ export default function Whiteboard({ roomId }) {
           </div>
 
           <div style={{ width: '1px', height: '24px', background: 'var(--border-color)' }} />
+
+          <button 
+            onClick={exportPng}
+            title="Download whiteboard as PNG"
+            style={{ padding: '0.4rem 0.6rem', borderRadius: '6px', background: 'transparent', color: 'var(--text-primary)', border: '1px solid var(--border-color)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.8rem' }}
+          >
+            <Download size={16} /> Save PNG
+          </button>
 
           <button 
             onClick={clearBoard}
