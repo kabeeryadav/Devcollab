@@ -7,7 +7,7 @@ The repository is split into two apps: a Next.js 14 frontend (`client/`) and an 
 ## Features
 
 - **Collaborative code editor** — Monaco Editor wired to Yjs (`y-monaco` / `y-websocket`) so edits and the active language stay in sync across everyone in a room. Includes boilerplate templates, basic formatting, file download (`main.<ext>`), `stdin` input, and live HTML/CSS preview.
-- **Remote code execution** — Runs code through the Wandbox API for compiled and scripted languages, plus stateless `# %%` cell execution for the Jupyter mode.
+- **Remote code execution** — Runs code through the Wandbox API for compiled and scripted languages, plus stateless `# %%` cell execution for the Jupyter mode. Run output, execution time, and runner name sync across everyone in the room via Yjs, with working Stop (`AbortController`), Copy, and Clear controls.
 - **Shared whiteboard** — HTML5 canvas backed by Yjs (`whiteboard-<roomId>`) with pen, highlighter, eraser, text placement, color presets, and canvas clear.
 - **Kanban task board** — Simple `To Do` / `In Progress` / `Done` board synced over Yjs (`taskboard-<roomId>`).
 - **Room chat & file sharing** — Real-time Socket.IO messaging with attachments up to 2 MB (inline viewer for images and PDFs; download for everything else).
@@ -151,6 +151,8 @@ Active inside `/workspace/[id]`:
 
 | Shortcut | Action |
 | --- | --- |
+| `Ctrl + Enter` | Run code (in the Code Editor) |
+| `Ctrl + S` | Download the current code file |
 | `Ctrl + B` | Collapse or expand the sidebar |
 | `Alt + 1` | Switch to Code Editor |
 | `Alt + 2` | Switch to Whiteboard |

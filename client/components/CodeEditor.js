@@ -5,7 +5,7 @@ import Editor from '@monaco-editor/react';
 import * as Y from 'yjs';
 import { WebsocketProvider } from 'y-websocket';
 import { MonacoBinding } from 'y-monaco';
-import { Play, Square, Download, Sparkles } from 'lucide-react';
+import { Play, Square, Download, Sparkles, Copy, Check, Trash2 } from 'lucide-react';
 
 const LANGUAGES = [
   { id: 'python', name: 'Python' },
@@ -78,11 +78,17 @@ export default function CodeEditor({ roomId, username }) {
   const editorRef = useRef(null);
   const monacoRef = useRef(null);
   const settingsMapRef = useRef(null);
+  const outputMapRef = useRef(null);
   const typeRef = useRef(null);
+  const abortControllerRef = useRef(null);
+  const runCodeRef = useRef(null);
+  const downloadRef = useRef(null);
   const [provider, setProvider] = useState(null);
   const [binding, setBinding] = useState(null);
   const [language, setLanguage] = useState('python');
   const [output, setOutput] = useState('');
+  const [runMeta, setRunMeta] = useState({ runner: '', durationMs: null, isError: false, status: 'idle' });
+  const [outputCopied, setOutputCopied] = useState(false);
   const [isRunning, setIsRunning] = useState(false);
   const [previewCode, setPreviewCode] = useState('');
   const [shareCopied, setShareCopied] = useState(false);
@@ -91,6 +97,37 @@ export default function CodeEditor({ roomId, username }) {
   const [terminalHeight, setTerminalHeight] = useState(250);
   const [isDraggingTerminal, setIsDraggingTerminal] = useState(false);
   const [isConnected, setIsConnected] = useState(false);
+
+  const applySharedOutput = (map) => {
+    if (!map) return;
+    const text = map.get('text') || '';
+    const status = map.get('status') || 'idle';
+    const isError = Boolean(map.get('isError'));
+    const runner = map.get('runner') || '';
+    const durationMs = typeof map.get('durationMs') === 'number' ? map.get('durationMs') : null;
+    setOutput(text);
+    setRunMeta({ runner, durationMs, isError, status });
+  };
+
+  const publishOutput = ({ text, isError = false, status = 'done', durationMs = null, runner = username || 'Anonymous' }) => {
+    setOutput(text);
+    setRunMeta({ runner, durationMs, isError, status });
+    const map = outputMapRef.current;
+    if (!map) return;
+    const write = () => {
+      map.set('text', text);
+      map.set('isError', isError);
+      map.set('status', status);
+      map.set('durationMs', durationMs);
+      map.set('runner', runner);
+      map.set('ranAt', Date.now());
+    };
+    if (map.doc) {
+      map.doc.transact(write);
+    } else {
+      write();
+    }
+  };
 
   const handleEditorDidMount = (editor, monaco) => {
     editorRef.current = editor;
@@ -117,6 +154,9 @@ export default function CodeEditor({ roomId, username }) {
     
     const settingsMap = doc.getMap('settings');
     settingsMapRef.current = settingsMap;
+
+    const outputMap = doc.getMap('output');
+    outputMapRef.current = outputMap;
 
     // Awareness (Cursors)
     const userColor = '#' + Math.floor(Math.random()*16777215).toString(16);
@@ -164,11 +204,18 @@ export default function CodeEditor({ roomId, username }) {
           console.log('Inserting boilerplate...');
           type.insert(0, BOILERPLATES[settingsMap.get('language') || 'python'].replace(/\r\n/g, '\n'));
         }
+        if (outputMap.has('status') || outputMap.has('text')) {
+          applySharedOutput(outputMap);
+        }
       }
     });
     
     wsProvider.on('connection-error', (err) => {
       console.error('Yjs Connection Error:', err);
+    });
+
+    outputMap.observe(() => {
+      applySharedOutput(outputMap);
     });
 
     settingsMap.observe((event) => {
@@ -285,8 +332,24 @@ export default function CodeEditor({ roomId, username }) {
   };
 
   const handleStop = () => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      abortControllerRef.current = null;
+    }
     setIsRunning(false);
-    setOutput(prev => prev + '\n[Process forcefully stopped]');
+    publishOutput({ text: '[Execution stopped]', isError: true, status: 'stopped', durationMs: null });
+  };
+
+  const handleCopyOutput = () => {
+    if (!output) return;
+    navigator.clipboard?.writeText(output).then(() => {
+      setOutputCopied(true);
+      setTimeout(() => setOutputCopied(false), 2000);
+    }).catch(() => {});
+  };
+
+  const handleClearOutput = () => {
+    publishOutput({ text: '', isError: false, status: 'idle', durationMs: null, runner: '' });
   };
 
   const handleShare = () => {
@@ -316,8 +379,15 @@ export default function CodeEditor({ roomId, username }) {
       return;
     }
 
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+    }
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+    const startedAt = performance.now();
+
     setIsRunning(true);
-    setOutput('Running...');
+    publishOutput({ text: 'Running...', isError: false, status: 'running', durationMs: null });
     try {
       const baseUrl = (process.env.NEXT_PUBLIC_SOCKET_URL || 'http://localhost:3001').replace(/\/$/, '');
       const apiUrl = `${baseUrl}/api/execute`;
@@ -325,7 +395,8 @@ export default function CodeEditor({ roomId, username }) {
       const res = await fetch(apiUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ language, code, stdin: stdinValue })
+        body: JSON.stringify({ language, code, stdin: stdinValue }),
+        signal: controller.signal
       });
       
       if (!res.ok) {
@@ -334,10 +405,27 @@ export default function CodeEditor({ roomId, username }) {
       }
       
       const data = await res.json();
-      setOutput(data.output || (data.error ? 'Execution failed without output.' : '(No output)'));
+      const durationMs = Math.round(performance.now() - startedAt);
+      const isError = Boolean(data.error);
+      publishOutput({
+        text: data.output || (isError ? 'Execution failed without output.' : '(No output)'),
+        isError,
+        status: isError ? 'error' : 'done',
+        durationMs
+      });
     } catch (err) {
-      setOutput('Failed to execute code: ' + err.message);
+      if (err.name === 'AbortError') return;
+      const durationMs = Math.round(performance.now() - startedAt);
+      publishOutput({
+        text: 'Failed to execute code: ' + err.message,
+        isError: true,
+        status: 'error',
+        durationMs
+      });
     } finally {
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null;
+      }
       setIsRunning(false);
     }
   };
@@ -369,8 +457,15 @@ export default function CodeEditor({ roomId, username }) {
     
     const cellCode = lines.slice(startLine, endLine + 1).join('\n');
     
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+    }
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+    const startedAt = performance.now();
+
     setIsRunning(true);
-    setOutput('Running Cell...');
+    publishOutput({ text: 'Running Cell...', isError: false, status: 'running', durationMs: null });
     try {
       const baseUrl = (process.env.NEXT_PUBLIC_SOCKET_URL || 'http://localhost:3001').replace(/\/$/, '');
       const apiUrl = `${baseUrl}/api/execute`;
@@ -378,7 +473,8 @@ export default function CodeEditor({ roomId, username }) {
       const res = await fetch(apiUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ language: 'python', code: cellCode, stdin: stdinValue })
+        body: JSON.stringify({ language: 'python', code: cellCode, stdin: stdinValue }),
+        signal: controller.signal
       });
       
       if (!res.ok) {
@@ -387,13 +483,53 @@ export default function CodeEditor({ roomId, username }) {
       }
       
       const data = await res.json();
-      setOutput(`--- Cell Output ---\n${data.output || (data.error ? 'Execution failed.' : '(No output)')}`);
+      const durationMs = Math.round(performance.now() - startedAt);
+      const isError = Boolean(data.error);
+      publishOutput({
+        text: `--- Cell Output ---\n${data.output || (isError ? 'Execution failed.' : '(No output)')}`,
+        isError,
+        status: isError ? 'error' : 'done',
+        durationMs
+      });
     } catch (err) {
-      setOutput('Failed to execute cell: ' + err.message);
+      if (err.name === 'AbortError') return;
+      const durationMs = Math.round(performance.now() - startedAt);
+      publishOutput({
+        text: 'Failed to execute cell: ' + err.message,
+        isError: true,
+        status: 'error',
+        durationMs
+      });
     } finally {
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null;
+      }
       setIsRunning(false);
     }
   };
+
+  runCodeRef.current = handleRunCode;
+  downloadRef.current = handleDownload;
+
+  useEffect(() => {
+    const handleShortcuts = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+        e.preventDefault();
+        runCodeRef.current?.();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        downloadRef.current?.();
+      }
+    };
+    window.addEventListener('keydown', handleShortcuts);
+    return () => {
+      window.removeEventListener('keydown', handleShortcuts);
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+        abortControllerRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     const observer = new MutationObserver((mutations) => {
@@ -465,11 +601,11 @@ export default function CodeEditor({ roomId, username }) {
               <Play size={14} fill="currentColor" /> Run Cell
             </button>
           )}
-          <button className="btn btn-primary" style={{ padding: '0.3rem 0.75rem', fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: '0.4rem', background: '#22c55e', borderColor: '#22c55e' }} onClick={handleRunCode} disabled={isRunning}>
+          <button className="btn btn-primary" style={{ padding: '0.3rem 0.75rem', fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: '0.4rem', background: '#22c55e', borderColor: '#22c55e' }} onClick={handleRunCode} disabled={isRunning} title="Run code (Ctrl + Enter)">
              <Play size={14} fill="currentColor" /> {language === 'jupyter' ? 'Run All' : 'Run'}
           </button>
           
-          <button className="btn" style={{ padding: '0.3rem 0.75rem', fontSize: '0.8rem', background: '#ef4444', color: '#fff', border: 'none', display: 'flex', alignItems: 'center', gap: '0.4rem' }} onClick={handleStop}>
+          <button className="btn" style={{ padding: '0.3rem 0.75rem', fontSize: '0.8rem', background: '#ef4444', color: '#fff', border: 'none', display: 'flex', alignItems: 'center', gap: '0.4rem', opacity: isRunning ? 1 : 0.5, cursor: isRunning ? 'pointer' : 'not-allowed' }} onClick={handleStop} disabled={!isRunning} title="Stop running execution">
             <Square size={14} fill="currentColor" /> Stop
           </button>
 
@@ -544,12 +680,29 @@ export default function CodeEditor({ roomId, username }) {
         />
 
         <div className="terminal-container" style={{ height: `${terminalHeight}px`, flexShrink: 0, borderTop: '1px solid var(--border-color)', background: 'var(--panel-bg)', padding: '0.5rem', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
-              <h4 style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', margin: 0 }}>
-                {['html', 'css'].includes(language) ? 'Live Web Preview' : 'Output Terminal'}
-              </h4>
+           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem', gap: '0.75rem', flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+                <h4 style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', margin: 0 }}>
+                  {['html', 'css'].includes(language) ? 'Live Web Preview' : 'Output Terminal'}
+                </h4>
+                {!['html', 'css'].includes(language) && runMeta.runner && runMeta.status !== 'idle' && (
+                  <span style={{
+                    fontSize: '0.7rem',
+                    padding: '2px 8px',
+                    borderRadius: '999px',
+                    border: '1px solid var(--border-color)',
+                    background: 'var(--bg-primary)',
+                    color: runMeta.isError ? 'var(--danger)' : runMeta.status === 'running' ? '#f59e0b' : 'var(--text-secondary)',
+                    whiteSpace: 'nowrap'
+                  }}>
+                    {runMeta.status === 'running'
+                      ? `Running by ${runMeta.runner}...`
+                      : `${runMeta.status === 'stopped' ? 'Stopped' : runMeta.isError ? 'Error' : 'Ran'} by ${runMeta.runner}${runMeta.durationMs !== null ? ` • ${runMeta.durationMs} ms` : ''}`}
+                  </span>
+                )}
+              </div>
               {!['html', 'css'].includes(language) && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
                   <span style={{ fontSize: '0.7rem', color: 'var(--text-secondary)' }}>Input (stdin):</span>
                   <input 
                     type="text" 
@@ -566,6 +719,50 @@ export default function CodeEditor({ roomId, username }) {
                       width: '180px'
                     }}
                   />
+                  <button
+                    type="button"
+                    onClick={handleCopyOutput}
+                    disabled={!output}
+                    title="Copy output"
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.25rem',
+                      fontSize: '0.7rem',
+                      padding: '2px 8px',
+                      borderRadius: '4px',
+                      border: '1px solid var(--border-color)',
+                      background: 'var(--bg-primary)',
+                      color: outputCopied ? '#22c55e' : 'var(--text-secondary)',
+                      cursor: output ? 'pointer' : 'not-allowed',
+                      opacity: output ? 1 : 0.5
+                    }}
+                  >
+                    {outputCopied ? <Check size={12} /> : <Copy size={12} />}
+                    {outputCopied ? 'Copied' : 'Copy'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleClearOutput}
+                    disabled={!output && runMeta.status === 'idle'}
+                    title="Clear shared output"
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.25rem',
+                      fontSize: '0.7rem',
+                      padding: '2px 8px',
+                      borderRadius: '4px',
+                      border: '1px solid var(--border-color)',
+                      background: 'var(--bg-primary)',
+                      color: 'var(--text-secondary)',
+                      cursor: output || runMeta.status !== 'idle' ? 'pointer' : 'not-allowed',
+                      opacity: output || runMeta.status !== 'idle' ? 1 : 0.5
+                    }}
+                  >
+                    <Trash2 size={12} />
+                    Clear
+                  </button>
                 </div>
               )}
            </div>
@@ -579,8 +776,8 @@ export default function CodeEditor({ roomId, username }) {
                sandbox="allow-scripts"
              />
            ) : (
-             <pre style={{ flex: 1, overflow: 'auto', fontSize: '0.85rem', color: output && (output.includes('Error') || output.includes('Failed')) ? 'var(--danger)' : 'var(--text-primary)', margin: 0, fontFamily: '"Fira Code", monospace', whiteSpace: 'pre-wrap' }}>
-                {output || 'Ready. Click Run to execute.'}
+             <pre style={{ flex: 1, overflow: 'auto', fontSize: '0.85rem', color: output && (runMeta.isError || output.includes('Error') || output.includes('Failed')) ? 'var(--danger)' : 'var(--text-primary)', margin: 0, fontFamily: '"Fira Code", monospace', whiteSpace: 'pre-wrap' }}>
+                {output || 'Ready. Click Run (or press Ctrl + Enter) to execute.'}
              </pre>
            )}
         </div>
